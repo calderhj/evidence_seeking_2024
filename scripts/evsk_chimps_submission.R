@@ -319,11 +319,13 @@ bias_summary <- xdata_bias %>%
 
 
 # Linear Mixed Model for Bias --------------------------------------------------
-model_bias <- lmer(Bias ~ Condition.test + (1 | ID),
+model_bias <- lmer(2*Bias ~ Condition.test + (1 | ID),
                    data = bias_summary)
 summary(model_bias)
 
 drop1(model_bias, test = 'Chisq')
+
+
 
 # Bootstrap Predictions for Bias -----------------------------------------------
 
@@ -514,14 +516,98 @@ summary(model_fam_full_red)
 
 drop1(model_fam_full_red, test = "Chisq")
 
+
+#### Last trial analysis
+
+last_dat <- xdata %>%
+  filter(!is.na(last_trial)) %>%
+  filter(Condition.Binary == 1) %>%
+  mutate(last.test = as.numeric(last_trial) - mean(as.numeric(last_trial)))
+
+last_dat_full <- xdata %>%
+  filter(!is.na(last_trial)) %>%
+  mutate(last.test = as.numeric(last_trial) - mean(as.numeric(last_trial)))
+
+model_last_full <- glmer(
+  Peek ~ last_trial * z.trial + (1 + z.trial * last_trial | ID),
+  data = last_dat,
+  control = contr,
+  family = binomial(link = "logit")
+)
+
+summary(model_last_full)
+drop1(model_last_full, test = "Chisq")
+
+model_last_red <- glmer(
+  Peek ~ last_trial + z.trial + (1 + z.trial * last_trial | ID),
+  data = last_dat,
+  control = contr,
+  family = binomial(link = "logit")
+)
+
+summary(model_last_red)
+drop1(model_last_red, test = "Chisq")
+
+
+boot_full_last_trial <- boot.glmm.pred(
+  model.res = model_last_full,
+  excl.warnings = TRUE,
+  nboots = 1000,
+  para = FALSE,
+  level = 0.95,
+  use = c("Condition", "z.trial")
+)
+
+### For full data set
+
+model_prev_all_full <- glmer(
+  Peek ~ last_trial * z.trial * Condition + (1 + z.trial * last.test * Condition.test || ID),
+  data = last_dat_full,
+  control = contr,
+  family = binomial(link = "logit")
+)
+
+summary(model_prev_all_full)
+drop1(model_prev_all_full, test = "Chisq")
+
+model_prev_all_2way <- glmer(
+  Peek ~ (last_trial + z.trial + Condition)^2 + (1 + z.trial * last.test * Condition.test || ID),
+  data = last_dat_full,
+  control = contr,
+  family = binomial(link = "logit")
+)
+
+summary(model_prev_all_2way)
+drop1(model_prev_all_2way, test = "Chisq")
+
+model_prev_all_red <- glmer(
+  Peek ~ last_trial + z.trial + Condition + (1 + z.trial * last.test * Condition.test || ID),
+  data = last_dat_full,
+  control = contr,
+  family = binomial(link = "logit")
+)
+
+summary(model_prev_all_red)
+drop1(model_prev_all_red, test = "Chisq")
+
+
+model_prev_all_mix <- glmer(
+  Peek ~ last_trial + z.trial * Condition + (1 + z.trial * last.test * Condition.test || ID),
+  data = last_dat_full,
+  control = contr,
+  family = binomial(link = "logit")
+)
+
+summary(model_prev_all_mix)
+drop1(model_prev_all_mix, test = "Chisq")
+
 # ==============================================================================
 # SAVE WORKSPACE
 # ==============================================================================
 
-save.image("images/evsk_chimps_Jan15.RData")
+save.image("images/evsk_chimps_image.RData")
 
 cat("\n=== Analysis Complete ===\n")
-cat("Workspace saved to: model_plot_evsk_Oct2_2025.RData\n")
 
 # ==============================================================================
 # END OF SCRIPT
