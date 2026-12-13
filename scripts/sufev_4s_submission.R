@@ -61,8 +61,30 @@ suf_4 <- data_suf_4 %>%
 
 suf_4_trial_1 <- subset(suf_4, suf_4$Trial == 1)
 
+### Descriptives of peek types
 
 
+table(suf_4$Condition, suf_4$Peek)
+
+peek_by_participant <- suf_4 %>%
+  group_by(ID, Condition) %>%
+  summarise(
+    mean_peek = mean(Peek, na.rm = TRUE),
+    n_trials  = n(),
+    .groups = "drop"
+  )
+
+peek_counts <- peek_by_participant %>%
+  group_by(Condition) %>%
+  summarise(
+    always_peeked  = sum(mean_peek == 1),
+    never_peeked   = sum(mean_peek == 0),
+    mixed          = sum(mean_peek > 0 & mean_peek < 1),
+    n_participants = n(),
+    .groups = "drop"
+  )
+
+peek_counts
 # ==============================================================================
 # PART 2: STATISTICAL MODELS - PEEKING BEHAVIOR
 # ==============================================================================

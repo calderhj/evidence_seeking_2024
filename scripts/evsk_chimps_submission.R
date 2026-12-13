@@ -18,6 +18,7 @@
 library(tidyverse)
 library(lme4)
 library(lmerTest)
+library(glmmTMB)
 
 # R Settings -------------------------------------------------------------------
 options(scipen = 999)
@@ -310,88 +311,41 @@ xdata_bias <- xdata %>%
     choice_binary = if_else(choice_side == "R", 1, 0),
   )
 
+
 # Calculate Bias Summary -------------------------------------------------------
 bias_summary <- xdata_bias %>%
   group_by(ID, Name, Condition, Condition.test) %>%
   summarise(average_side = mean(choice_binary, na.rm = TRUE)) %>%
   ungroup() %>%
-  mutate(Bias = abs(average_side - .50))
+  mutate(Bias = abs(average_side - 0.5)) %>%
+  mutate(Bias01 = Bias*2)         
+
+
 
 
 # Linear Mixed Model for Bias --------------------------------------------------
-model_bias <- lmer(2*Bias ~ Condition.test + (1 | ID),
-                   data = bias_summary)
+model_bias <- glmmTMB(Bias01 ~ Condition.test + (1 | ID),
+                   data = bias_summary,
+                   family = ordbeta(link = "logit"))
+
 summary(model_bias)
 
 drop1(model_bias, test = 'Chisq')
 
-
+##transformed into a value between 0 and 1 and used an ordered beta that is of the 
+##family glmmTMB which allows values to be exacly 0 and exactly 1
 
 # Bootstrap Predictions for Bias -----------------------------------------------
 
-boot_full_bias <-
-  boot.glmm.pred(
-    model.res = model_bias, excl.warnings = TRUE,
-    nboots = 1000, para = FALSE, level = 0.95,
-    use = c("Condition")
-  )
+source("scripts/boot_glmmTMB.r")
 
-bias_pred_summary <- boot_full_bias$ci.predicted %>%
-  group_by(Condition.test) %>%
-  summarize(
-    fitted = mean(fitted),
-    lower.cl = mean(lower.cl),
-    upper.cl = mean(upper.cl)
-  )
+boot_full_bias <- boot.glmmTMB(model_bias, data = bias_summary, excl.non.conv=F, nboots=1000, para=F, level=0.95, 
+              use= c("Condition.test"), contr=NULL, 
+              n.cores=c("all-1", "all"))
 
 
 # ==============================================================================
-# PART 7: VISUALIZATION 4 - BIAS VIOLIN PLOT
-# ==============================================================================
-
-bias_summary$Condition.test <- as.factor(bias_summary$Condition.test)
-bias_pred_summary$Condition.test <- as.factor(bias_pred_summary$Condition.test)
-
-# Quick visualization for side biasing. -.5 = test condition
-violin_bias <- ggplot(bias_summary, aes(x = Condition.test, y = Bias, fill = Condition.test)) + 
-  geom_violin(alpha = .25, color = NA) +
-  geom_point(
-    aes(color = Condition.test), 
-    size = 1.5, alpha = .45, 
-    position = position_jitter(w = 0.015, h = 0.0)
-  ) +
-  geom_line(
-    aes(group = ID),  # Replace 'participant_id' with your actual column name
-    alpha = 0.3, 
-    color = "gray50",
-    linewidth = 0.3
-  ) +
-  # geom_errorbar(
-  #   data = bias_pred_summary,
-  #   aes(x = Condition, y = fitted, ymin = lower.cl, ymax = upper.cl, color = Condition),
-  #   width = 0.1, linewidth = 0.5
-  # ) +
-  # geom_point(
-  #   data = bias_pred_summary,
-  #   aes(x = Condition, y = fitted),
-  #   size = 2
-  # ) +
-  scale_fill_viridis_d(begin = .25, end = .79, option = "magma") +
-  scale_color_viridis_d(begin = .25, end = .79, option = "magma") +
-  theme_classic() +
-  theme(
-    axis.title = element_text(size = 15),
-    axis.text = element_text(size = 13),
-    plot.margin = unit(c(1, 1, 1, 1), "cm"),
-    axis.title.y = element_text(vjust = 3),
-    axis.title.x = element_text(margin = margin(t = 10)),
-    legend.position = "none"
-  )
-
-violin_bias
-
-# ==============================================================================
-# PART 8: BOX CHOICE ANALYSES
+# PART 7: BOX CHOICE ANALYSES
 # ==============================================================================
 
 # Prepare Choice Data ----------------------------------------------------------
@@ -399,7 +353,11 @@ choice_dat <- xdata %>%
   mutate(Choice = ifelse(Choice == "y", 1, ifelse(Choice == "n", 0, Choice))) %>%
   mutate(Choice = ifelse(Choice == "yes", 1, ifelse(Choice == "no", 0, Choice)))
 
+
 choice_dat$Choice <- as.numeric(choice_dat$Choice)
+
+choice_test <- choice_dat %>%
+  filter(Condition.Binary == 1)
 
 # Model 1: Full Choice Model ---------------------------------------------------
 model_choice_full <- glmer(Choice ~ Condition * z.trial + (1 + Condition.test * z.trial | ID), 
@@ -421,11 +379,14 @@ model_choice_null <- glmer(Choice ~ 1 + (1 + Condition.test * z.trial | ID),
                            control = contr,
                            family = binomial(link = "logit"))
 
+
 # Model Summaries --------------------------------------------------------------
 drop1(model_choice_full, test = "Chisq")
 summary(model_choice_red)
 drop1(model_choice_red, test = "Chisq")
 
+
+summary(model_choice_test)
 
 boot_full_choice <- boot.glmm.pred(
   model.res = model_choice_full,
@@ -458,6 +419,21 @@ model_choice_test <- glmer(Choice ~ Peek + z.trial + (1 + z.trial | ID),
                            family = binomial(link = "logit"))
 
 drop1(model_choice_test, test = "Chisq")
+
+
+# For chance test for choosing after peeking
+
+test_choice_peek <- test_choice %>%
+  filter(Peek == 1)
+
+model_peek_choice <- glmer(Choice ~ 1 + (1 + z.trial | ID), 
+                                data = test_choice_peek,
+                                control = contr,
+                                family = binomial(link = "logit"))
+
+summary(model_peek_choice)
+
+table(test_choice_peek$Choice)
 
 boot_full_choice_test <- boot.glmm.pred(
   model.res = model_choice_test_full,
@@ -560,18 +536,23 @@ boot_full_last_trial <- boot.glmm.pred(
 
 ### For full data set
 
+### for table boot
 model_prev_all_full <- glmer(
-  Peek ~ last_trial * z.trial * Condition + (1 + z.trial * last.test * Condition.test || ID),
+  Peek ~ last_trial * z.trial * Condition +
+    (1 + z.trial * last.test * Condition.test | ID),
   data = last_dat_full,
-  control = contr,
-  family = binomial(link = "logit")
+  family = binomial(link = "logit"),
+  control = glmerControl(optimizer = "bobyqa",
+                         optCtrl = list(maxfun = 100000))
 )
+
 
 summary(model_prev_all_full)
 drop1(model_prev_all_full, test = "Chisq")
+## For table boot above
 
 model_prev_all_2way <- glmer(
-  Peek ~ (last_trial + z.trial + Condition)^2 + (1 + z.trial * last.test * Condition.test || ID),
+  Peek ~ (last_trial + z.trial + Condition)^2 + (1 + z.trial * last.test * Condition.test | ID),
   data = last_dat_full,
   control = contr,
   family = binomial(link = "logit")
@@ -580,8 +561,9 @@ model_prev_all_2way <- glmer(
 summary(model_prev_all_2way)
 drop1(model_prev_all_2way, test = "Chisq")
 
+
 model_prev_all_red <- glmer(
-  Peek ~ last_trial + z.trial + Condition + (1 + z.trial * last.test * Condition.test || ID),
+  Peek ~ last_trial + z.trial + Condition + (1 + z.trial * last.test * Condition.test | ID),
   data = last_dat_full,
   control = contr,
   family = binomial(link = "logit")
@@ -590,16 +572,42 @@ model_prev_all_red <- glmer(
 summary(model_prev_all_red)
 drop1(model_prev_all_red, test = "Chisq")
 
-
+### Main model for drop1 analysis
 model_prev_all_mix <- glmer(
-  Peek ~ last_trial + z.trial * Condition + (1 + z.trial * last.test * Condition.test || ID),
+  Peek ~ last_trial + z.trial * Condition + (1 + z.trial * last.test * Condition.test | ID),
   data = last_dat_full,
-  control = contr,
+  control = glmerControl(optimizer = "bobyqa",
+                         optCtrl = list(maxfun = 100000)),
   family = binomial(link = "logit")
 )
 
+
+VarCorr(model_prev_all_mix)
+
 summary(model_prev_all_mix)
 drop1(model_prev_all_mix, test = "Chisq")
+### Main model above
+
+
+### Boot for prev_trial analysis
+
+for (b in 1:4) {
+  boot_full_last_trial_all <- boot.glmm.pred(
+    model.res = model_prev_all_full,
+    excl.warnings = TRUE,
+    nboots = 250,
+    para = TRUE,
+    n.cores = "all",
+    level = 0.95,
+    use = c("last_trial", "Condition", "z.trial")
+  )
+  saveRDS(boot_full_last_trial_all, paste0("boot_batch_", b, ".rds"))
+  cat("Finished batch", b, "at", format(Sys.time()), "\n")
+  rm(boot_full_last_trial_all); gc()
+}
+
+
+
 
 # ==============================================================================
 # SAVE WORKSPACE

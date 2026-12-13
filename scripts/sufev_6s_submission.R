@@ -59,6 +59,28 @@ suf_6 <- sufev6_data %>%
     )
   )
 
+### Descriptives of peek types
+
+peek_by_participant <- suf_6 %>%
+  group_by(ID, Condition) %>%
+  summarise(
+    mean_peek = mean(Peek, na.rm = TRUE),
+    n_trials  = n(),
+    .groups = "drop"
+  )
+
+peek_counts <- peek_by_participant %>%
+  group_by(Condition) %>%
+  summarise(
+    always_peeked  = sum(mean_peek == 1),
+    never_peeked   = sum(mean_peek == 0),
+    mixed          = sum(mean_peek > 0 & mean_peek < 1),
+    n_participants = n(),
+    .groups = "drop"
+  )
+
+peek_counts
+
 
 # Dataset with only test condition to test whether they were more likely to choose correctly when peeking
 suf_6_test <- suf_6 %>%
@@ -70,6 +92,8 @@ suf_6_test <- suf_6 %>%
 suf_6_hp <- suf_6_test %>%
   filter(Peek == 1)
 
+
+table(suf_6$Condition, suf_6$Peek)
 
 
 
